@@ -62,7 +62,7 @@ def validate_summary(summary: str | None) -> str:
     return cleaned
 
 
-def summarize_request(client: OpenAI, user_text: str) -> None:
+def summarize_request(client: OpenAI, model_name: str | None, user_text: str) -> None:
     """Summarizes the user's text message. Return model's summary with statistics."""
 
     text = user_text.strip()
@@ -70,11 +70,15 @@ def summarize_request(client: OpenAI, user_text: str) -> None:
         print('Error: Message must not be empty.')
         return
 
+    if not model_name:
+        print('Model name not found.')
+        return
+
     started_at = perf_counter()
 
     try:
         response = client.chat.completions.create(
-            model=os.getenv('MODEL'),
+            model=model_name,
             messages=build_messages(text),
             temperature=TEMPERATURE,
             reasoning_effort="none",  # for gpt-6-luna
@@ -144,8 +148,9 @@ def main() -> None:
             'Check .env file in root project.'
         )
     client = OpenAI(api_key=token)
+    model_name = os.getenv('MODEL')
     user_text = input('Enter your text message...\n')
-    summarize_request(client, user_text)
+    summarize_request(client, model_name, user_text)
 
 
 if __name__ == "__main__":
