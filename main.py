@@ -19,6 +19,8 @@ SYSTEM_INSTRUCTION = (
 
 
 def print_usage(usage) -> None:
+    """Print out the usage statistics."""
+
     if usage is None:
         print('The provider did not return token statistics')
         return
@@ -29,6 +31,8 @@ def print_usage(usage) -> None:
 
 
 def build_messages(user_text: str) -> list[dict[str, str]]:
+    """Constructs a message, adding service information to it."""
+
     messages = [
         {
             'role': 'system',
@@ -42,7 +46,25 @@ def build_messages(user_text: str) -> list[dict[str, str]]:
     return messages
 
 
+def validate_summary(summary: str | None) -> str:
+    """Validates the summary and returns it if it meets the criteria."""
+
+    if summary is None:
+        raise ValueError('Model did not return any text')
+
+    cleaned = summary.strip()
+
+    if not cleaned:
+        raise ValueError('Model returned an empty summary')
+    if len(cleaned) > 300:
+        raise ValueError('The resume turned out too long')
+
+    return cleaned
+
+
 def summarize_request(client: OpenAI, user_text: str) -> None:
+    """Summarizes the user's text message. Return model's summary with statistics."""
+
     text = user_text.strip()
     if not text:
         print('Error: Message must not be empty.')
@@ -81,10 +103,28 @@ def summarize_request(client: OpenAI, user_text: str) -> None:
     else:
         elapsed_seconds = perf_counter() - started_at
         choice = response.choices[0]
-        answer = choice.message.content
+
+        if choice.finish_reason == 'length':
+            print(
+                'Model response stopped due to length limit. '
+                'Increase MAX_OUTPUT_TOKENS or shorten the task'
+            )
+            return
+        if choice.finish_reason != 'stop':
+            print(
+                'The model did not return a completed resume. '
+                f'Reason for termination: {choice.finish_reason}'
+            )
+            return
+
+        try:
+            answer = validate_summary(choice.message.content)
+        except ValueError as err:
+            print(f'Incorrect model response: {err}')
+            return
 
         print('Result: ')
-        print(answer or 'Model did not return any answer')
+        print(answer)
 
         print('\nStatistics:')
         print(f'Response ID: {response.id}')
