@@ -141,7 +141,7 @@ def summarize_request(client: OpenAI, model_name: str | None, user_text: str) ->
 def main() -> None:
     load_dotenv()
 
-    token = os.getenv('GPT_API_KEY')
+    token = os.getenv('LLM_API_KEY')
     if not token:
         raise SystemExit(
             'Environment variable "GPT_API_KEY" is not found. '
