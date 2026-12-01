@@ -1,12 +1,10 @@
-import os
 from time import perf_counter
 
 import openai
-from dotenv import load_dotenv
 from openai import OpenAI
+from pydantic import ValidationError
 
-TEMPERATURE = 0.2
-MAX_OUTPUT_TOKENS = 80
+from config import Settings
 
 SYSTEM_INSTRUCTION = (
     'You are assisting a customer support agent. '
@@ -62,7 +60,7 @@ def validate_summary(summary: str | None) -> str:
     return cleaned
 
 
-def summarize_request(client: OpenAI, model_name: str | None, user_text: str) -> None:
+def summarize_request(client: OpenAI, user_text: str, settings: Settings) -> None:
     """Summarizes the user's text message. Return model's summary with statistics."""
 
     text = user_text.strip()
@@ -70,19 +68,15 @@ def summarize_request(client: OpenAI, model_name: str | None, user_text: str) ->
         print('Error: Message must not be empty.')
         return
 
-    if not model_name:
-        print('Model name not found.')
-        return
-
     started_at = perf_counter()
 
     try:
         response = client.chat.completions.create(
-            model=model_name,
+            model=settings.model,
             messages=build_messages(text),
-            temperature=TEMPERATURE,
+            temperature=settings.temperature,
             reasoning_effort="none",  # for gpt-6-luna
-            max_completion_tokens=MAX_OUTPUT_TOKENS
+            max_completion_tokens=settings.max_output_tokens
         )
     except openai.AuthenticationError:
         print('Authorization error. Check API Key is available.')
@@ -110,8 +104,8 @@ def summarize_request(client: OpenAI, model_name: str | None, user_text: str) ->
 
         if choice.finish_reason == 'length':
             print(
-                'Model response stopped due to length limit. '
-                'Increase MAX_OUTPUT_TOKENS or shorten the task'
+                'Model response stopped due to length limit: '
+                f'{settings.max_output_tokens} tokens'
             )
             return
         if choice.finish_reason != 'stop':
@@ -139,18 +133,22 @@ def summarize_request(client: OpenAI, model_name: str | None, user_text: str) ->
 
 
 def main() -> None:
-    load_dotenv()
+    try:
+        settings = Settings()  # noqa
+    except ValidationError as error:
+        print('Configuration error: ')
+        for issue in error.errors():
+            field = ".".join(str(part) for part in issue["loc"])
+            print(f"- {field}: {issue['msg']}")
+        return
 
-    token = os.getenv('LLM_API_KEY')
-    if not token:
-        raise SystemExit(
-            'Environment variable "GPT_API_KEY" is not found. '
-            'Check .env file in root project.'
-        )
-    client = OpenAI(api_key=token)
-    model_name = os.getenv('MODEL')
+    client = OpenAI(api_key=settings.llm_api_key.get_secret_value())
+
+    print(f"Environment: {settings.app_env}")
+    print(f"Model: {settings.model}")
+
     user_text = input('Enter your text message...\n')
-    summarize_request(client, model_name, user_text)
+    summarize_request(client, user_text, settings)
 
 
 if __name__ == "__main__":
