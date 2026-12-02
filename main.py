@@ -1,10 +1,10 @@
 from time import perf_counter
 
 import openai
-from openai import OpenAI
 from pydantic import ValidationError
 
-from config import Settings
+from app.config import Settings
+from app.llm.client import LLMClient, LLMResult
 
 SYSTEM_INSTRUCTION = (
     'You are assisting a customer support agent. '
@@ -16,16 +16,16 @@ SYSTEM_INSTRUCTION = (
 )
 
 
-def print_usage(usage) -> None:
+def print_usage(result: LLMResult) -> None:
     """Print out the usage statistics."""
 
-    if usage is None:
+    if result.total_tokens is None:
         print('The provider did not return token statistics')
         return
 
-    print(f'Input Tokens: {usage.prompt_tokens}')
-    print(f'Output Tokens: {usage.completion_tokens}')
-    print(f'Total Tokens: {usage.total_tokens}')
+    print(f'Input Tokens: {result.prompt_tokens}')
+    print(f'Output Tokens: {result.completion_tokens}')
+    print(f'Total Tokens: {result.total_tokens}')
 
 
 def build_messages(user_text: str) -> list[dict[str, str]]:
@@ -60,7 +60,7 @@ def validate_summary(summary: str | None) -> str:
     return cleaned
 
 
-def summarize_request(client: OpenAI, user_text: str, settings: Settings) -> None:
+def summarize_request(client: LLMClient, user_text: str, settings: Settings) -> None:
     """Summarizes the user's text message. Return model's summary with statistics."""
 
     text = user_text.strip()
@@ -71,13 +71,7 @@ def summarize_request(client: OpenAI, user_text: str, settings: Settings) -> Non
     started_at = perf_counter()
 
     try:
-        response = client.chat.completions.create(
-            model=settings.model,
-            messages=build_messages(text),
-            temperature=settings.temperature,
-            reasoning_effort="none",  # for gpt-6-luna
-            max_completion_tokens=settings.max_output_tokens
-        )
+        result = client.generate(build_messages(text))
     except openai.AuthenticationError:
         print('Authorization error. Check API Key is available.')
     except openai.PermissionDeniedError:
@@ -100,23 +94,22 @@ def summarize_request(client: OpenAI, user_text: str, settings: Settings) -> Non
 
     else:
         elapsed_seconds = perf_counter() - started_at
-        choice = response.choices[0]
 
-        if choice.finish_reason == 'length':
+        if result.finish_reason == 'length':
             print(
                 'Model response stopped due to length limit: '
                 f'{settings.max_output_tokens} tokens'
             )
             return
-        if choice.finish_reason != 'stop':
+        if result.finish_reason != 'stop':
             print(
                 'The model did not return a completed resume. '
-                f'Reason for termination: {choice.finish_reason}'
+                f'Reason for termination: {result.finish_reason}'
             )
             return
 
         try:
-            answer = validate_summary(choice.message.content)
+            answer = validate_summary(result.text)
         except ValueError as err:
             print(f'Incorrect model response: {err}')
             return
@@ -125,11 +118,11 @@ def summarize_request(client: OpenAI, user_text: str, settings: Settings) -> Non
         print(answer)
 
         print('\nStatistics:')
-        print(f'Response ID: {response.id}')
-        print(f'Model: {response.model}')
-        print(f'Finish Reason: {choice.finish_reason}')
+        print(f'Response ID: {result.response_id}')
+        print(f'Model: {result.model}')
+        print(f'Finish Reason: {result.finish_reason}')
         print(f'Time: {elapsed_seconds:.2f} seconds')
-        print_usage(response.usage)
+        print_usage(result)
 
 
 def main() -> None:
@@ -142,7 +135,7 @@ def main() -> None:
             print(f"- {field}: {issue['msg']}")
         return
 
-    client = OpenAI(api_key=settings.llm_api_key.get_secret_value())
+    client = LLMClient(settings)
 
     print(f"Environment: {settings.app_env}")
     print(f"Model: {settings.model}")
