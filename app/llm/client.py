@@ -1,8 +1,18 @@
 from dataclasses import dataclass
 
+import openai
 from openai import OpenAI
 
 from app.config import Settings
+from app.llm.errors import (
+    LLMAccessError,
+    LLMBalanceError,
+    LLMConnectionError,
+    LLMProviderError,
+    LLMRateLimitError,
+    LLMRequestError,
+    LLMTimeoutError,
+)
 
 Message = dict[str, str]
 
@@ -23,7 +33,7 @@ class LLMClient:
         self._settings = settings
         self._client = OpenAI(api_key=settings.llm_api_key.get_secret_value())
 
-    def generate(self, messages: list[Message]) -> LLMResult:
+    def _generate_once(self, messages: list[Message]) -> LLMResult:
         response = self._client.chat.completions.create(
             model=self._settings.model,
             messages=messages,
@@ -31,6 +41,12 @@ class LLMClient:
             max_completion_tokens=self._settings.max_output_tokens,
             reasoning_effort="none",  # for gpt-6-luna
         )
+        if not response.choices:
+            raise LLMProviderError(
+                'The provider returned a response with no options '
+                'for continuation.'
+            )
+
         choice = response.choices[0]
         usage = response.usage
 
@@ -43,3 +59,57 @@ class LLMClient:
             total_tokens=usage.total_tokens if usage else None,
             response_id=response.id
         )
+
+    def generate(self, messages: list[Message]) -> LLMResult:
+        try:
+            return self._generate_once(messages)
+        except openai.AuthenticationError as error:
+            raise LLMAccessError(
+                'The provider rejected the API key.',
+                request_id=error.request_id,
+            ) from error
+        except openai.PermissionDeniedError as error:
+            raise LLMAccessError(
+                'Insufficient permissions to access the model.',
+                request_id=error.request_id,
+            ) from error
+        except (
+                openai.BadRequestError,
+                openai.NotFoundError,
+                openai.UnprocessableEntityError,
+        ) as error:
+            raise LLMRequestError(
+                'The provider rejected the request model or parameters.',
+                request_id=error.request_id,
+            ) from error
+        except openai.RateLimitError as error:
+            raise LLMRateLimitError(
+                'A rate limit or quota has been reached.',
+                request_id=error.request_id,
+            ) from error
+        except openai.APITimeoutError as error:
+            raise LLMTimeoutError(
+                'The provider did not respond within the allotted time.'
+            ) from error
+        except openai.APIConnectionError as error:
+            raise LLMConnectionError(
+                'Failed to connect to the provider.'
+            ) from error
+        except openai.APIResponseValidationError as error:
+            raise LLMProviderError(
+                'The provider returned a response in an unexpected format.'
+            ) from error
+        except openai.APIStatusError as error:
+            if error.status_code == 402:
+                raise LLMBalanceError(
+                    'Insufficient funds in your account.',
+                    request_id=error.request_id,
+                ) from error
+            raise LLMProviderError(
+                f'The provider returned HTTP {error.status_code}.',
+                request_id=error.request_id,
+            ) from error
+        except openai.APIError as error:
+            raise LLMProviderError(
+                'The SDK reported an unknown provider error.'
+            ) from error

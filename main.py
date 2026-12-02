@@ -1,10 +1,10 @@
 from time import perf_counter
 
-import openai
 from pydantic import ValidationError
 
 from app.config import Settings
 from app.llm.client import LLMClient, LLMResult
+from app.llm.errors import LLMClientError
 
 SYSTEM_INSTRUCTION = (
     'You are assisting a customer support agent. '
@@ -72,57 +72,40 @@ def summarize_request(client: LLMClient, user_text: str, settings: Settings) -> 
 
     try:
         result = client.generate(build_messages(text))
-    except openai.AuthenticationError:
-        print('Authorization error. Check API Key is available.')
-    except openai.PermissionDeniedError:
-        print('Permission denied error. Check API Key permissions.')
-    except openai.RateLimitError:
-        print('Rate limit exceeded. Please try again later.')
-    except openai.APITimeoutError:
+    except LLMClientError as error:
+        print(f'Failed to get a response from the model: {error}')
+        return
+
+    elapsed_seconds = perf_counter() - started_at
+
+    if result.finish_reason == 'length':
         print(
-            "Timeout error. The provider didn't manage to answer within "
-            "the allotted time."
+            'Model response stopped due to length limit: '
+            f'{settings.max_output_tokens} tokens'
         )
-    except openai.APIConnectionError:
-        print('Connection error. Check the network.')
-    except openai.APIStatusError as e:
-        print(f'The API returned an error with a status {e.status_code}')
-        if e.request_id:
-            print(f'Request ID: {e.request_id}')
-    except openai.APIError as e:
-        print(f'API error occurred: {e}')
+        return
+    if result.finish_reason != 'stop':
+        print(
+            'The model did not return a completed resume. '
+            f'Reason for termination: {result.finish_reason}'
+        )
+        return
 
-    else:
-        elapsed_seconds = perf_counter() - started_at
+    try:
+        answer = validate_summary(result.text)
+    except ValueError as err:
+        print(f'Incorrect model response: {err}')
+        return
 
-        if result.finish_reason == 'length':
-            print(
-                'Model response stopped due to length limit: '
-                f'{settings.max_output_tokens} tokens'
-            )
-            return
-        if result.finish_reason != 'stop':
-            print(
-                'The model did not return a completed resume. '
-                f'Reason for termination: {result.finish_reason}'
-            )
-            return
+    print('Result: ')
+    print(answer)
 
-        try:
-            answer = validate_summary(result.text)
-        except ValueError as err:
-            print(f'Incorrect model response: {err}')
-            return
-
-        print('Result: ')
-        print(answer)
-
-        print('\nStatistics:')
-        print(f'Response ID: {result.response_id}')
-        print(f'Model: {result.model}')
-        print(f'Finish Reason: {result.finish_reason}')
-        print(f'Time: {elapsed_seconds:.2f} seconds')
-        print_usage(result)
+    print('\nStatistics:')
+    print(f'Response ID: {result.response_id}')
+    print(f'Model: {result.model}')
+    print(f'Finish Reason: {result.finish_reason}')
+    print(f'Time: {elapsed_seconds:.2f} seconds')
+    print_usage(result)
 
 
 def main() -> None:
