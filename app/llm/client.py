@@ -31,7 +31,11 @@ class LLMResult:
 class LLMClient:
     def __init__(self, settings: Settings):
         self._settings = settings
-        self._client = OpenAI(api_key=settings.llm_api_key.get_secret_value())
+        self._client = OpenAI(
+            api_key=settings.llm_api_key.get_secret_value(),
+            timeout=settings.request_timeout_seconds,
+            max_retries=0
+        )
 
     def _generate_once(self, messages: list[Message]) -> LLMResult:
         response = self._client.chat.completions.create(
@@ -59,6 +63,10 @@ class LLMClient:
             total_tokens=usage.total_tokens if usage else None,
             response_id=response.id
         )
+
+    def close(self) -> None:
+        """Closes the internal HTTP client's connections"""
+        self._client.close()
 
     def generate(self, messages: list[Message]) -> LLMResult:
         try:

@@ -28,10 +28,14 @@ class Settings(BaseSettings):
         default="development",
         validation_alias="APP_ENV",
     )
-
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
         env_ignore_empty=True,
         extra="ignore",
+    )
+    request_timeout_seconds: float = Field(
+        default=30.0,
+        gt=0.0,
+        validation_alias='REQUEST_TIMEOUT_SECONDS'
     )
