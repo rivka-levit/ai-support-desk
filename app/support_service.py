@@ -30,11 +30,16 @@ class SupportSummary:
 
 
 class SupportService:
+    """Implements an AI-based scenario for summarizing an inquiry."""
+
     def __init__(self, llm_client: LLMClient) -> None:
         self._llm_client = llm_client
 
     def summarize(self, user_text: str) -> SupportSummary:
-        """Summarizes the user's text message. Return model's summary with statistics."""
+        """
+        Summarizes the user's text message.
+        Return model's summary with statistics.
+        """
 
         text = user_text.strip()
         if not text:
