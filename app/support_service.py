@@ -4,14 +4,23 @@ from time import perf_counter
 from app.llm.client import LLMClient, Message
 from app.llm.errors import LLMClientError
 
-SYSTEM_INSTRUCTION = (
-    'You are assisting a customer support agent. '
-    'Briefly summarize the message in a single sentence. '
-    'Use only facts from the message. '
-    'Do not invent amounts, dates, reasons, or actions. '
-    'If there isn\'t enough data, state this directly.'
-    'Reply in the language of the user\'s message.'
-)
+DEVELOPER_INSTRUCTION = """
+    You are assisting a customer support agent to provide brief summaries of 
+    customer inquiries. 
+    
+    Goal: 
+    State the client's main problem in a single sentence. 
+    
+    Rules:
+    - Use only facts explicitly stated in the communication.
+    - Include the order number, date, and product name if provided.
+    - Do not add advice, solutions, promises, or evaluations.
+    - If a detail is missing or unclear, omit it.
+    
+    Response format:
+    A single, standalone sentence, without a heading, list, or introduction. 
+    In the language of the user\'s message.
+""".strip()
 
 
 class SupportServiceError(RuntimeError):
@@ -82,8 +91,8 @@ class SupportService:
 
         return [
         {
-            'role': 'system',
-            'content': SYSTEM_INSTRUCTION
+            'role': 'developer',
+            'content': DEVELOPER_INSTRUCTION
         },
         {
             'role': 'user',
