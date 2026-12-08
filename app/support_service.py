@@ -17,6 +17,12 @@ DEVELOPER_INSTRUCTION = """
     - Do not add advice, solutions, promises, or evaluations.
     - If a detail is missing or unclear, omit it.
     
+    Workflow:
+    1. Identify the client's core problem.
+    2. Select only the facts necessary to understand the problem.
+    3. Remove greetings, repetitions, and secondary details.
+    4. Formulate the final response in the required format.
+    
     Response format:
     A single, standalone sentence, without a heading, list, or introduction. 
     In the language of the user\'s message.
@@ -96,7 +102,9 @@ class SupportService:
         },
         {
             'role': 'user',
-            'content': user_text
+            'content': '<customer_request\n>'
+                       f'{user_text}'
+                       '</customer_request>'
         }
     ]
 
