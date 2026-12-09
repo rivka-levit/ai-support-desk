@@ -102,8 +102,8 @@ class SupportService:
         },
         {
             'role': 'user',
-            'content': '<customer_request\n>'
-                       f'{user_text}'
+            'content': '<customer_request>\n'
+                       f'{user_text}\n'
                        '</customer_request>'
         }
     ]
