@@ -3,30 +3,11 @@ from time import perf_counter
 
 from app.llm.client import LLMClient, Message
 from app.llm.errors import LLMClientError
+from app.prompts.support_summary import SUPPORT_SUMMARY_PROMPT
 
-DEVELOPER_INSTRUCTION = """
-    You are assisting a customer support agent to provide brief summaries of 
-    customer inquiries. 
-    
-    Goal: 
-    State the client's main problem in a single sentence. 
-    
-    Rules:
-    - Use only facts explicitly stated in the communication.
-    - Include the order number, date, and product name if provided.
-    - Do not add advice, solutions, promises, or evaluations.
-    - If a detail is missing or unclear, omit it.
-    
-    Workflow:
-    1. Identify the client's core problem.
-    2. Select only the facts necessary to understand the problem.
-    3. Remove greetings, repetitions, and secondary details.
-    4. Formulate the final response in the required format.
-    
-    Response format:
-    A single, standalone sentence, without a heading, list, or introduction. 
-    In the language of the user\'s message.
-""".strip()
+DEVELOPER_INSTRUCTION = SUPPORT_SUMMARY_PROMPT.render(
+    response_language='russian'
+)
 
 
 class SupportServiceError(RuntimeError):
