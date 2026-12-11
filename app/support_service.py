@@ -19,6 +19,8 @@ class SupportSummary:
     text: str
     model: str
     elapsed_seconds: float
+    prompt_id: str
+    prompt_version: str
     prompt_tokens: int | None
     completion_tokens: int | None
     total_tokens: int | None
@@ -66,6 +68,8 @@ class SupportService:
             text=summary,
             model=llm_result.model,
             elapsed_seconds=elapsed_seconds,
+            prompt_id=SUPPORT_SUMMARY_PROMPT.prompt_id,
+            prompt_version=SUPPORT_SUMMARY_PROMPT.version,
             prompt_tokens=llm_result.prompt_tokens,
             completion_tokens=llm_result.completion_tokens,
             total_tokens=llm_result.total_tokens,

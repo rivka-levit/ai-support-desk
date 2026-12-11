@@ -35,6 +35,7 @@ def run_console(
     print('\nSummary of the request:')
     print(result.text)
     print('\nRequest metrics:')
+    print(f'Prompt: {result.prompt_id}@{result.prompt_version}')
     print(f'Response model: {result.model}')
     print(f'Response time: {result.elapsed_seconds:.2f} seconds')
     print_usage(result)
