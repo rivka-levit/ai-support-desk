@@ -4,7 +4,6 @@ from app.chat_service import ChatService
 from app.config import Settings
 from app.console import run_console
 from app.llm.client import LLMClient
-from app.support_service import SupportService
 
 
 def main() -> None:

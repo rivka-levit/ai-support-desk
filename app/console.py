@@ -42,3 +42,4 @@ def run_console(
         print(f'Response time: {result.elapsed_seconds:.2f} seconds')
         print_usage(result)
         print(f'Response ID: {result.response_id}')
+        print(f'Messages in the history: {result.history_messages}')
