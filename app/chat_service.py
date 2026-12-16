@@ -1,5 +1,6 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import perf_counter
+from threading import Lock
 
 from app.llm.client import LLMClient, Message
 from app.llm.errors import LLMClientError
@@ -16,6 +17,7 @@ class ChatServiceError(RuntimeError):  # noqa
 @dataclass(frozen=True)
 class ChatReply:
     text: str
+    session_id: str
     history_messages: int
     model: str
     prompt_id: str
@@ -27,18 +29,31 @@ class ChatReply:
     response_id: str
 
 
+class ChatSession:
+    messages: list[Message] = []
+    lock: Lock = Lock()
+
+
 class ChatService:
     def __init__(self, llm_client: LLMClient) -> None:
         self._llm_client = llm_client
-        self._history: list[Message] = []
+        self._sessions: dict[str, ChatSession] = {}
+        self._sessions_lock = Lock()
 
-    def reply(self, user_text: str) -> ChatReply:
+    def reply(self, session_id: str, user_text: str) -> ChatReply:
+        session_key = self._normalize_session_id(session_id)
+
         text = user_text.strip()
         if not text:
             raise ChatServiceError('The message must not be empty.')
 
-        user_message = self._build_user_message(text)
-        messages = self._build_messages(user_message)
+        session = self._get_or_create_session(session_key)
+        with session.lock:
+            user_message = self._build_user_message(text)
+            messages = self._build_messages(
+                history=session.messages,
+                user_message=user_message
+            )
 
         started_at = perf_counter()
         try:
@@ -64,11 +79,13 @@ class ChatService:
             'role': 'assistant',
             'content': reply_text
         }
-        self._history.extend([user_message, assistant_message])
+        session.messages.extend([user_message, assistant_message])
+        history_messages = len(session.messages)
 
         return ChatReply(
             text=reply_text,
-            history_messages=len(self._history),
+            session_id=session_key,
+            history_messages=history_messages,
             model=llm_result.model,
             prompt_id=SUPPORT_CHAT_PROMPT.prompt_id,
             prompt_version=SUPPORT_CHAT_PROMPT.version,
@@ -79,14 +96,38 @@ class ChatService:
             response_id=llm_result.response_id,
         )
 
+    def reset_session(self, session_id: str) -> None:
+        session_key = self._normalize_session_id(session_id)
+        with self._sessions_lock:
+            session = self._sessions.get(session_key)
+        if session is None:
+            return
+        with session.lock:
+            session.messages.clear()
 
-    def _build_messages(self, user_message: Message) -> list[Message]:
+    def _get_or_create_session(self, session_id: str) -> ChatSession:
+        with self._sessions_lock:
+            session = self._sessions.get(session_id)
+            if session is None:
+                session = ChatSession()
+                self._sessions[session_id] = session
+            return session
+
+    @staticmethod
+    def _normalize_session_id(session_id: str) -> str:
+        session_key = session_id.strip()
+        if not session_key:
+            raise ChatServiceError('The session_id must not be empty.')
+        return session_key
+
+    @staticmethod
+    def _build_messages(history: list[Message], user_message: Message) -> list[Message]:
         return [
             {
                 "role": "developer",
                 "content": CHAT_INSTRUCTION,
             },
-            *self._history,
+            *history,
             user_message
         ]
 
