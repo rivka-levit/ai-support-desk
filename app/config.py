@@ -24,6 +24,11 @@ class Settings(BaseSettings):
         gt=0,
         validation_alias="MAX_OUTPUT_TOKENS",
     )
+    chat_input_token_budget: int = Field(
+        default=6000,
+        gt=0,
+        validation_alias='CHAT_INPUT_TOKEN_BUDGET'
+    )
     app_env: Literal["development", "test", "production"] = Field(
         default="development",
         validation_alias="APP_ENV",
