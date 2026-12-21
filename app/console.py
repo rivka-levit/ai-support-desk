@@ -60,4 +60,7 @@ def run_console(
         print(f'Response time: {result.elapsed_seconds:.2f} seconds')
         print_usage(result)
         print(f'Response ID: {result.response_id}')
-        print(f'Messages in the history: {result.history_messages}')
+        print(f'Number of messages in the history: {result.history_messages}')
+        print(f'Number of history messages in the request: {result.context_history_messages}')
+        print(f'Number of history messages discarded: {result.removed_history_messages}')
+        print(f'Estimated input tokens before the request: {result.estimated_prompt_tokens}')

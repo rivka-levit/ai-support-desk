@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from time import perf_counter
 from threading import Lock
 
+from app.chat_history import ChatHistoryError, SlidingWindowHistory
 from app.llm.client import LLMClient, Message
 from app.llm.errors import LLMClientError
 from app.prompts.support_chat import SUPPORT_CHAT_PROMPT
@@ -19,6 +20,9 @@ class ChatReply:
     text: str
     session_id: str
     history_messages: int
+    context_history_messages: int
+    removed_history_messages: int
+    estimated_prompt_tokens: int
     model: str
     prompt_id: str
     prompt_version: str
@@ -35,8 +39,13 @@ class ChatSession:
 
 
 class ChatService:
-    def __init__(self, llm_client: LLMClient) -> None:
+    def __init__(
+            self,
+            llm_client: LLMClient,
+            history_policy: SlidingWindowHistory
+    ) -> None:
         self._llm_client = llm_client
+        self._history_policy = history_policy
         self._sessions: dict[str, ChatSession] = {}
         self._sessions_lock = Lock()
 
@@ -49,15 +58,23 @@ class ChatService:
 
         session = self._get_or_create_session(session_key)
         with session.lock:
+            developer_message = self._build_developer_message()
             user_message = self._build_user_message(text)
-            messages = self._build_messages(
-                history=session.messages,
-                user_message=user_message
-            )
+
+            try:
+                prepared = self._history_policy.prepare(
+                    developer_message=developer_message,
+                    history=session.messages,
+                    user_message=user_message
+                )
+            except ChatHistoryError as err:
+                raise ChatServiceError(
+                    f'Failed to prepare the history: {err}'
+                ) from err
 
         started_at = perf_counter()
         try:
-            llm_result = self._llm_client.generate(messages)
+            llm_result = self._llm_client.generate(prepared.messages)
         except LLMClientError as error:
             raise ChatServiceError(
                 f'Failed to get a response from the model: {error}'
@@ -86,6 +103,9 @@ class ChatService:
             text=reply_text,
             session_id=session_key,
             history_messages=history_messages,
+            context_history_messages=prepared.context_history_messages,
+            removed_history_messages=prepared.removed_history_messages,
+            estimated_prompt_tokens=prepared.estimated_tokens,
             model=llm_result.model,
             prompt_id=SUPPORT_CHAT_PROMPT.prompt_id,
             prompt_version=SUPPORT_CHAT_PROMPT.version,
@@ -121,15 +141,11 @@ class ChatService:
         return session_key
 
     @staticmethod
-    def _build_messages(history: list[Message], user_message: Message) -> list[Message]:
-        return [
-            {
-                "role": "developer",
-                "content": CHAT_INSTRUCTION,
-            },
-            *history,
-            user_message
-        ]
+    def _build_developer_message() -> Message:
+        return {
+            'role': 'developer',
+            'content': CHAT_INSTRUCTION
+        }
 
     @staticmethod
     def _build_user_message(user_text: str) -> Message:
@@ -139,7 +155,7 @@ class ChatService:
                 "<customer_message>\n"
                 f"{user_text}\n"
                 "</customer_message>"
-            ),
+            )
         }
 
     @staticmethod
