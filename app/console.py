@@ -64,3 +64,5 @@ def run_console(
         print(f'Number of history messages in the request: {result.context_history_messages}')
         print(f'Number of history messages discarded: {result.removed_history_messages}')
         print(f'Estimated input tokens before the request: {result.estimated_prompt_tokens}')
+        print(f'Summary saved: {'yes' if result.has_summary else 'no'}')
+        print(f'Summary updated this turn: {'yes' if result.summary_updated else 'no'}')

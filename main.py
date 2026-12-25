@@ -4,6 +4,7 @@ from app.chat_history import SlidingWindowHistory, TokenCounter
 from app.chat_service import ChatService
 from app.config import Settings
 from app.console import run_console
+from app.conversation_summary_service import ConversationSummaryService
 from app.llm.client import LLMClient
 
 
@@ -22,9 +23,11 @@ def main() -> None:
         token_counter=TokenCounter(),
         input_token_budget=settings.chat_input_token_budget
     )
+    summary_service = ConversationSummaryService(llm_client=llm_client)
     chat_service = ChatService(
         llm_client=llm_client,
-        history_policy=history_policy
+        history_policy=history_policy,
+        summary_service=summary_service
     )
 
     try:
