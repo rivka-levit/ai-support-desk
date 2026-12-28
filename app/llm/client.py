@@ -92,53 +92,62 @@ class LLMClient:
     def generate(self, messages: list[Message]) -> LLMResult:
         try:
             return self._generate_once(messages)
-        except openai.AuthenticationError as error:
-            raise LLMAccessError(
-                'The provider rejected the API key.',
-                request_id=error.request_id,
-            ) from error
-        except openai.PermissionDeniedError as error:
-            raise LLMAccessError(
-                'Insufficient permissions to access the model.',
-                request_id=error.request_id,
-            ) from error
-        except (
-                openai.BadRequestError,
-                openai.NotFoundError,
-                openai.UnprocessableEntityError,
-        ) as error:
-            raise LLMRequestError(
-                'The provider rejected the request model or parameters.',
-                request_id=error.request_id,
-            ) from error
-        except openai.RateLimitError as error:
-            raise LLMRateLimitError(
-                'A rate limit or quota has been reached.',
-                request_id=error.request_id,
-            ) from error
-        except openai.APITimeoutError as error:
-            raise LLMTimeoutError(
-                'The provider did not respond within the allotted time.'
-            ) from error
-        except openai.APIConnectionError as error:
-            raise LLMConnectionError(
-                'Failed to connect to the provider.'
-            ) from error
-        except openai.APIResponseValidationError as error:
-            raise LLMProviderError(
-                'The provider returned a response in an unexpected format.'
-            ) from error
-        except openai.APIStatusError as error:
-            if error.status_code == 402:
-                raise LLMBalanceError(
-                    'Insufficient funds in your account.',
-                    request_id=error.request_id,
-                ) from error
-            raise LLMProviderError(
-                f'The provider returned HTTP {error.status_code}.',
-                request_id=error.request_id,
-            ) from error
         except openai.APIError as error:
-            raise LLMProviderError(
-                'The SDK reported an unknown provider error.'
-            ) from error
+            raise self._convert_error(error)
+
+    @staticmethod
+    def _convert_error(error: openai.APIError) -> LLMClientError:
+        request_id = getattr(error, 'request_id', None)
+
+        if isinstance(error, openai.AuthenticationError):
+            return LLMAccessError(
+                'The provider rejected the API key.',
+                request_id=request_id,
+            )
+        if isinstance(error, openai.PermissionDeniedError):
+            return LLMAccessError(
+                'Insufficient permissions to access the model.',
+                request_id=request_id,
+            )
+        if isinstance(
+                error,
+                (
+                    openai.BadRequestError,
+                    openai.NotFoundError,
+                    openai.UnprocessableEntityError,
+                ),
+        ):
+            return LLMRequestError(
+                'The provider rejected the request model or parameters.',
+                request_id=request_id,
+            )
+        if isinstance(error, openai.RateLimitError):
+            return LLMRateLimitError(
+                'A rate limit or quota has been reached.',
+                request_id=request_id,
+            )
+        if isinstance(error, openai.APITimeoutError):
+            return LLMTimeoutError(
+                'The provider did not respond within the allotted time.'
+            )
+        if isinstance(error, openai.APIConnectionError):
+            return LLMConnectionError(
+                'Failed to connect to the provider.'
+            )
+        if isinstance(error, openai.APIResponseValidationError):
+            return LLMProviderError(
+                'The provider returned a response in an unexpected format.'
+            )
+        if isinstance(error, openai.APIStatusError):
+            if error.status_code == 402:
+                return LLMBalanceError(
+                    'Insufficient funds in your account.',
+                    request_id=request_id,
+                )
+            return LLMProviderError(
+                f'The provider returned HTTP {error.status_code}.',
+                request_id=request_id,
+            )
+        return LLMProviderError(
+            'The SDK reported an unknown provider error.'
+        )
