@@ -58,6 +58,25 @@ class LLMClient:
             max_retries=settings.max_retries
         )
 
+    def generate(self, messages: list[Message]) -> LLMResult:
+        try:
+            return self._generate_once(messages)
+        except openai.APIError as error:
+            raise self._convert_error(error) from error
+
+    def stream(
+            self,
+            messages: list[Message],
+    ) -> Generator[LLMStreamEvent, None, None]:
+        try:
+            yield from self._stream_once(messages)
+        except openai.APIError as error:
+            raise self._convert_error(error) from error
+
+    def close(self) -> None:
+        """Closes the internal HTTP client's connections"""
+        self._client.close()
+
     def _generate_once(self, messages: list[Message]) -> LLMResult:
         response = self._client.chat.completions.create(
             model=self._settings.model,
@@ -84,16 +103,6 @@ class LLMClient:
             total_tokens=usage.total_tokens if usage else None,
             response_id=response.id
         )
-
-    def close(self) -> None:
-        """Closes the internal HTTP client's connections"""
-        self._client.close()
-
-    def generate(self, messages: list[Message]) -> LLMResult:
-        try:
-            return self._generate_once(messages)
-        except openai.APIError as error:
-            raise self._convert_error(error)
 
     @staticmethod
     def _convert_error(error: openai.APIError) -> LLMClientError:
@@ -150,4 +159,66 @@ class LLMClient:
             )
         return LLMProviderError(
             'The SDK reported an unknown provider error.'
+        )
+
+    def _stream_once(
+            self,
+            messages: list[Message],
+    ) -> Generator[LLMStreamEvent, None, None]:
+        stream = self._client.chat.completions.create(
+            model=self._settings.model,
+            messages=messages,
+            temperature=self._settings.temperature,
+            max_completion_tokens=self._settings.max_output_tokens,
+            stream=True,
+            stream_options={'include_usage': True},
+        )
+        started_at = monotonic()
+        model: str | None = None
+        finish_reason: str | None = None
+        response_id: str | None = None
+        prompt_tokens: int | None = None
+        completion_tokens: int | None = None
+        total_tokens: int | None = None
+
+        try:
+            for chunk in stream:
+                if monotonic() - started_at > self._settings.stream_timeout_seconds:
+                    raise LLMTimeoutError(
+                        'The stream did not finish within the allotted time.'
+                    )
+
+                model = chunk.model
+                response_id = chunk.id
+
+                if chunk.usage is not None:
+                    prompt_tokens = chunk.usage.prompt_tokens
+                    completion_tokens = chunk.usage.completion_tokens
+                    total_tokens = chunk.usage.total_tokens
+
+                if not chunk.choices:
+                    continue
+
+                choice = chunk.choices[0]
+                if choice.finish_reason is not None:
+                    finish_reason = choice.finish_reason
+
+                text = choice.delta.content
+                if text:
+                    yield LLMTextDelta(text=text)
+        finally:
+            stream.close()
+
+        if model is None or response_id is None:
+            raise LLMProviderError(
+                'The provider finished the stream without metadata.'
+            )
+
+        yield LLMStreamCompleted(
+            model=model,
+            finish_reason=finish_reason,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
+            response_id=response_id,
         )
