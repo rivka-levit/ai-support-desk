@@ -1,3 +1,4 @@
+from collections.abc import Generator
 from dataclasses import dataclass
 from time import perf_counter
 from threading import Lock
@@ -7,7 +8,7 @@ from app.conversation_summary_service import (
     ConversationSummaryError,
     ConversationSummaryService
 )
-from app.llm.client import LLMClient, Message
+from app.llm.client import LLMClient, LLMStreamCompleted, LLMTextDelta, Message
 from app.llm.errors import LLMClientError
 from app.prompts.support_chat import SUPPORT_CHAT_PROMPT
 
@@ -37,6 +38,19 @@ class ChatReply:
     completion_tokens: int | None
     total_tokens: int | None
     response_id: str
+
+
+@dataclass(frozen=True)
+class ChatTextDelta:
+    text: str
+
+
+@dataclass(frozen=True)
+class ChatStreamCompleted:
+    result: ChatReply
+
+
+ChatStreamEvent = ChatTextDelta | ChatStreamCompleted
 
 
 class ChatSession:
